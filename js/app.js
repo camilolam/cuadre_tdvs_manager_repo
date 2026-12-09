@@ -58,6 +58,7 @@
     if (/Password should be at least/i.test(m)) return "La contraseña debe tener al menos 8 caracteres.";
     if (/rate limit|too many/i.test(m)) return "Demasiados intentos. Espera unos minutos y vuelve a intentar.";
     if (/administrador activo/i.test(m)) return "Debe existir al menos un administrador activo.";
+    if (/descripci[oó]n de la tarea/i.test(m)) return "La descripción de la tarea es obligatoria.";
     if (e && (e.code === "42501" || /row-level security|permission denied/i.test(m))) return "No tienes permiso para hacer este cambio.";
     if (e && e.code === "23514") return "Revisa las fechas: el fin debe ser igual o posterior al inicio.";
     if (/Failed to fetch|NetworkError/i.test(m)) return "Sin conexión con el servidor. Revisa tu internet.";
@@ -285,16 +286,17 @@
       ${all.length ? `<section class="panel">
         <div class="panel-h"><h3>Tareas del plan</h3><span class="pcount">${tasks.length} de ${all.length} mostradas${admin ? "" : " · puedes modificar las tareas asignadas a ti"}</span></div>
         <div class="twrap"><table>
-          <thead><tr><th>Tarea</th><th>Colaborador</th><th>Inicio</th><th>Fin</th><th>Días</th><th>Estado</th><th><span hidden>Acciones</span></th></tr></thead>
+          <thead><tr><th>Tarea</th><th>Colaborador</th><th>Inicio</th><th>Fin</th><th>Días háb.</th><th>Fin real</th><th>Estado</th><th><span hidden>Acciones</span></th></tr></thead>
           <tbody>${tasks.map(t => { const ed = canEditTask(t), per = personById(t.assignee_id); return `<tr>
-            <td class="title">${esc(t.title)}${t.notes ? `<small title="${esc(t.notes)}">${esc(t.notes)}</small>` : ""}</td>
+            <td class="title">${esc(t.title)}${t.description ? `<small title="${esc(t.description)}">${esc(t.description)}</small>` : `<small style="color:var(--st-stop)">Falta la descripción</small>`}${t.notes ? `<small title="${esc(t.notes)}">Nota: ${esc(t.notes)}</small>` : ""}</td>
             <td><span class="who"><span class="avatar">${esc(initials(nameOf(t)))}</span><span>${esc(nameOf(t))}${per?.cargo ? `<small style="display:block;color:var(--muted)">${esc(per.cargo)}</small>` : ""}</span></span></td>
             <td class="mono">${fmt(t.start_date)}</td>
             <td class="mono">${fmt(t.end_date)}${isLate(t) ? ` <span class="chip late">Vencida</span>` : ""}</td>
-            <td class="mono">${days(t.start_date, t.end_date)}</td>
+            <td class="mono">${window.Report ? window.Report.businessDays(t.start_date, t.end_date) : days(t.start_date, t.end_date)}</td>
+            <td class="mono">${t.completed_at ? fmt(t.completed_at) + (window.Report && window.Report.cumple(t) === "No" ? ` <span class="chip late">Tarde</span>` : "") : "—"}</td>
             <td><select class="status s-${esc(t.status)}" data-status="${esc(t.id)}" aria-label="Estado de ${esc(t.title)}" ${ed ? "" : "disabled"}>${STATUS.map(s => `<option value="${s.id}"${s.id === t.status ? " selected" : ""}>${s.label}</option>`).join("")}</select></td>
             <td><div class="rowact">${ed ? `<button class="btn ghost sm" type="button" data-edit-task="${esc(t.id)}" aria-label="Editar tarea">${svg("i-edit")}</button>` : ""}${admin ? `<button class="btn ghost sm danger" type="button" data-del-task="${esc(t.id)}" aria-label="Eliminar tarea">${svg("i-trash")}</button>` : ""}</div></td>
-          </tr>`; }).join("") || `<tr><td colspan="7" class="pcount">Ninguna tarea coincide con los filtros.</td></tr>`}</tbody>
+          </tr>`; }).join("") || `<tr><td colspan="8" class="pcount">Ninguna tarea coincide con los filtros.</td></tr>`}</tbody>
         </table></div>
       </section>
 
@@ -478,19 +480,39 @@
     const today = todayISO();
     const t0 = toMs(today) >= toMs(p.start_date) && toMs(today) <= toMs(p.end_date) ? today : p.start_date;
     $("#t-title").value = t?.title || "";
+    $("#t-desc").value = t?.description || "";
     $("#t-status").value = t?.status || "pendiente";
     $("#t-start").value = t?.start_date || t0; $("#t-end").value = t?.end_date || toISO(Math.min(toMs(t0) + 6 * DAY, toMs(p.end_date)));
     $("#t-notes").value = t?.notes || ""; $("#t-err").textContent = "";
+    $("#t-done").value = t?.completed_at || "";
+    syncDoneField();
     dlgT.showModal(); $("#t-title").focus();
   }
+  // Fecha fin real: el admin la puede corregir; para los demás es informativa.
+  function syncDoneField() {
+    const fin = $("#t-status").value === "finalizada";
+    $("#t-done-wrap").hidden = !(fin && isAdmin());
+    $("#t-done-info").hidden = fin && isAdmin();
+    if (fin && isAdmin() && !$("#t-done").value) $("#t-done").value = todayISO();
+    const cur = editingT ? state.tasks.find(x => x.id === editingT) : null;
+    $("#t-done-text").textContent = fin && cur?.completed_at ? fmt(cur.completed_at)
+      : fin ? "Se registrará hoy al guardar." : "Se registra automáticamente al marcarla como finalizada.";
+  }
+  $("#t-status").addEventListener("change", syncDoneField);
   $("#formTask").addEventListener("submit", async e => {
     e.preventDefault();
     const title = $("#t-title").value.trim(), start_date = $("#t-start").value, end_date = $("#t-end").value;
+    const description = $("#t-desc").value.trim();
     if (!title) return $("#t-err").textContent = "Escribe el nombre de la tarea.";
+    if (!description) { $("#t-desc").focus(); return $("#t-err").textContent = "Escribe la descripción de la tarea: es obligatoria."; }
     if (isNaN(toMs(start_date)) || isNaN(toMs(end_date))) return $("#t-err").textContent = "Indica las fechas de inicio y fin.";
     if (toMs(end_date) < toMs(start_date)) return $("#t-err").textContent = "La fecha de fin debe ser igual o posterior al inicio.";
     const assignee_id = isAdmin() ? ($("#t-assignee").value || null) : state.me.id;
-    const row = { title, assignee_id, start_date, end_date, status: $("#t-status").value, notes: $("#t-notes").value.trim() };
+    const row = { title, description, assignee_id, start_date, end_date, status: $("#t-status").value, notes: $("#t-notes").value.trim() };
+    if (isAdmin() && row.status === "finalizada" && $("#t-done").value) {
+      if (toMs($("#t-done").value) < toMs(start_date)) return $("#t-err").textContent = "La fecha fin real no puede ser anterior al inicio.";
+      row.completed_at = $("#t-done").value;
+    }
     $("#t-save").disabled = true;
     const q = editingT ? sb.from("tasks").update(row).eq("id", editingT).select()
                        : sb.from("tasks").insert({ ...row, project_id: state.sel, created_by: state.me.id }).select();
@@ -568,6 +590,60 @@
       dlgPw.close(); toast("Contraseña actualizada");
     } catch (err) { $("#pw-err").textContent = errMsg(err); }
     finally { $("#pw-save").disabled = false; }
+  });
+
+  // ---- Exportar informe ----
+  const dlgX = $("#dlgExport");
+  function exportTasks() {
+    const ym = $("#x-month").value, pid = $("#x-project").value;
+    const who = isAdmin() ? $("#x-person").value : state.me.id;
+    if (!/^\d{4}-\d{2}$/.test(ym)) return [];
+    const base = state.tasks.filter(t => (!pid || t.project_id === pid) && (!who || t.assignee_id === who));
+    return window.Report.tasksInMonth(base, ym);
+  }
+  function updateExportCount() {
+    const n = exportTasks().length;
+    const noDesc = exportTasks().filter(t => !t.description).length;
+    $("#x-count").textContent = `${n} tarea${n === 1 ? "" : "s"} con fechas dentro del mes.` + (noDesc ? ` ${noDesc} no tiene${noDesc === 1 ? "" : "n"} descripción: la columna Detalles saldrá vacía.` : "");
+  }
+  function openExport() {
+    const now = new Date();
+    $("#x-month").value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    $("#x-project").innerHTML = `<option value="">Todos los proyectos</option>` + state.projects.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+    if (state.view === "project" && state.sel) $("#x-project").value = state.sel;
+    if (isAdmin()) {
+      $("#x-person").innerHTML = `<option value="">Todos los colaboradores</option>` + state.people.filter(m => m.active).map(m => `<option value="${esc(m.id)}">${esc(m.full_name || m.email)}</option>`).join("");
+      $("#x-person").disabled = false;
+    } else {
+      $("#x-person").innerHTML = `<option value="${esc(state.me.id)}">${esc(state.me.full_name || state.me.email)} (tú)</option>`;
+      $("#x-person").disabled = true;
+    }
+    $("#x-err").textContent = "";
+    updateExportCount();
+    dlgX.showModal();
+  }
+  $("#btnExport").addEventListener("click", openExport);
+  ["#x-month", "#x-project", "#x-person"].forEach(s => $(s).addEventListener("change", updateExportCount));
+  $("#formExport").addEventListener("submit", async e => {
+    e.preventDefault();
+    const ym = $("#x-month").value;
+    if (!/^\d{4}-\d{2}$/.test(ym)) return $("#x-err").textContent = "Elige el mes del informe.";
+    const tasks = exportTasks();
+    if (!tasks.length) return $("#x-err").textContent = "No hay tareas con fechas en ese mes para los filtros elegidos.";
+    const label = $("#x-label").value.trim() || "TDV";
+    $("#x-go").disabled = true; $("#x-err").textContent = "";
+    try {
+      const blob = await window.Report.toXlsx(window.Report.buildRows(tasks, ym, label), ym);
+      const who = isAdmin() ? personById($("#x-person").value) : state.me;
+      const suffix = who ? "_" + (who.full_name || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "") : "";
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `Informe_${label.replace(/[^A-Za-z0-9]+/g, "_")}_${ym}${suffix}.xlsx`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      dlgX.close(); toast("Informe descargado");
+    } catch (err) { $("#x-err").textContent = errMsg(err); }
+    finally { $("#x-go").disabled = false; }
   });
 
   // ---- Confirmación ----

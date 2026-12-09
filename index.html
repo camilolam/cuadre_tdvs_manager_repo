@@ -19,7 +19,8 @@
   <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none"/></symbol>
   <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5.5" cy="10.5" r="2.8" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M7.5 8.5L13 3M11 5l1.5 1.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/></symbol>
   <symbol id="i-team" viewBox="0 0 16 16"><circle cx="6" cy="5.5" r="2.3" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M1.8 13c.5-2.3 2.2-3.5 4.2-3.5s3.7 1.2 4.2 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/><circle cx="11.3" cy="6" r="1.8" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M11.5 9.6c1.5.1 2.5 1.1 2.8 2.9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></symbol>
-  <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+  <symbol id="i-x"viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></symbol>
 </svg>
 
 <div class="loading" id="screenLoading">Cargando…</div>
@@ -87,6 +88,7 @@
     </div>
     <button class="navbtn" id="btnTeam" type="button" aria-current="false"><svg class="icon" aria-hidden="true"><use href="#i-team"/></svg>Equipo de trabajo<span class="pcount mono" id="teamCount"></span></button>
     <button class="btn primary" id="btnNewProject" type="button"><svg class="icon"><use href="#i-plus"/></svg>Nuevo proyecto</button>
+    <button class="btn" id="btnExport" type="button"><svg class="icon"><use href="#i-download"/></svg>Exportar informe</button>
     <div class="eyebrow">Proyectos</div>
     <ul class="plist" id="plist"></ul>
     <div class="session">
@@ -122,12 +124,15 @@
   <form class="dlg" id="formTask" novalidate>
     <div class="dlg-h"><h3 id="dlgTaskTitle">Nueva tarea</h3><button class="btn ghost sm" type="button" data-close aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></div>
     <div class="dlg-b">
-      <div class="field full"><label for="t-title">Tarea</label><input class="f" id="t-title" required maxlength="160"></div>
+      <div class="field full"><label for="t-title">Tarea (actividad)</label><input class="f" id="t-title" required maxlength="160"></div>
+      <div class="field full"><label for="t-desc">Descripción (obligatoria)</label><textarea class="f" id="t-desc" rows="3" maxlength="2000" required placeholder="Qué se hace en esta tarea. Aparece como «Detalles» en el informe."></textarea></div>
       <div class="field"><label for="t-assignee">Colaborador asignado</label><select class="f" id="t-assignee"></select></div>
       <div class="field"><label for="t-status">Estado</label><select class="f" id="t-status"></select></div>
       <div class="field"><label for="t-start">Inicio</label><input class="f" type="date" id="t-start" required></div>
       <div class="field"><label for="t-end">Fin</label><input class="f" type="date" id="t-end" required></div>
-      <div class="field full"><label for="t-notes">Notas</label><textarea class="f" id="t-notes" rows="3" maxlength="1000"></textarea></div>
+      <div class="field" id="t-done-wrap" hidden><label for="t-done">Fecha fin real</label><input class="f" type="date" id="t-done"></div>
+      <div class="field" id="t-done-info" hidden><label>Fecha fin real</label><span class="pcount" id="t-done-text">Se registra automáticamente al marcarla como finalizada.</span></div>
+      <div class="field full"><label for="t-notes">Notas (aparecen como «Comentarios» en el informe)</label><textarea class="f" id="t-notes" rows="2" maxlength="1000"></textarea></div>
       <p class="err" id="t-err"></p>
     </div>
     <div class="dlg-f"><button class="btn" type="button" data-close>Cancelar</button><button class="btn primary" type="submit" id="t-save">Guardar tarea</button></div>
@@ -163,6 +168,21 @@
   </form>
 </dialog>
 
+<dialog id="dlgExport">
+  <form class="dlg" id="formExport" novalidate>
+    <div class="dlg-h"><h3>Exportar informe</h3><button class="btn ghost sm" type="button" data-close aria-label="Cerrar"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div class="dlg-b">
+      <div class="field"><label for="x-month">Mes</label><input class="f" type="month" id="x-month" required></div>
+      <div class="field"><label for="x-label">Texto de la columna PROYECTO</label><input class="f" id="x-label" maxlength="40" value="TDV"></div>
+      <div class="field"><label for="x-project">Proyecto</label><select class="f" id="x-project"></select></div>
+      <div class="field"><label for="x-person">Colaborador</label><select class="f" id="x-person"></select></div>
+      <p class="pcount field full" id="x-count" style="margin:0"></p>
+      <p class="err" id="x-err"></p>
+    </div>
+    <div class="dlg-f"><button class="btn" type="button" data-close>Cancelar</button><button class="btn primary" type="submit" id="x-go"><svg class="icon"><use href="#i-download"/></svg>Descargar Excel</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlgConfirm">
   <div class="dlg">
     <div class="dlg-h"><h3 id="c-title">Eliminar</h3></div>
@@ -174,7 +194,9 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="js/config.js"></script>
+<script src="js/report.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
