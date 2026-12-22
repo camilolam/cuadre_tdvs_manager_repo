@@ -50,6 +50,23 @@
   const nameOf = t => personById(t.assignee_id)?.full_name || "Sin asignar";
   const peopleIn = ts => { const m = new Map(); ts.forEach(t => { if (t.assignee_id && !m.has(t.assignee_id)) m.set(t.assignee_id, nameOf(t)); }); return [...m].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name)); };
 
+  // Grupos plegables por estado. Se recuerda cuáles quedan cerrados entre renderizados.
+  const closedGroups = new Set();
+  document.addEventListener("toggle", e => { const d = e.target; if (d instanceof HTMLDetailsElement && d.dataset.grp) { if (d.open) closedGroups.delete(d.dataset.grp); else closedGroups.add(d.dataset.grp); } }, true);
+  // Tarjetas del equipo: <details> por estado
+  const groupDetails = (ctx, ts, itemFn) => STATUS.filter(s => ts.some(t => t.status === s.id)).map(s => {
+    const g = ts.filter(t => t.status === s.id), key = ctx + "|" + s.id;
+    return `<details class="sgroup" data-grp="${esc(key)}"${closedGroups.has(key) ? "" : " open"}><summary><i class="sw" style="background:${s.color}"></i><span>${s.label}</span><span class="pcount mono">${g.length}</span></summary><ul class="mtasks">${g.map(itemFn).join("")}</ul></details>`;
+  }).join("");
+  // Tabla de tareas del plan: un <tbody> por estado con fila de encabezado plegable
+  const groupTbodies = (ctx, ts, rowFn) => {
+    const groups = STATUS.filter(s => ts.some(t => t.status === s.id)).map(s => {
+      const g = ts.filter(t => t.status === s.id), key = ctx + "|" + s.id, open = !closedGroups.has(key);
+      return `<tbody><tr class="gh" data-gtoggle="${esc(key)}" aria-expanded="${open}"><td colspan="8"><span class="gcaret${open ? " open" : ""}"></span><i class="sw" style="background:${s.color}"></i>${s.label}<span class="pcount mono">${g.length}</span></td></tr>${open ? g.map(rowFn).join("") : ""}</tbody>`;
+    });
+    return groups.length ? groups.join("") : `<tbody><tr><td colspan="8" class="pcount">Ninguna tarea coincide con los filtros.</td></tr></tbody>`;
+  };
+
   function errMsg(e) {
     const m = (e && (e.message || e.error_description || e.error)) || "";
     if (/Invalid login credentials/i.test(m)) return "Correo o contraseña incorrectos.";
@@ -287,8 +304,8 @@
         <div class="panel-h"><h3>Tareas del plan</h3><span class="pcount">${tasks.length} de ${all.length} mostradas${admin ? "" : " · puedes modificar las tareas asignadas a ti"}</span></div>
         <div class="twrap"><table>
           <thead><tr><th>Tarea</th><th>Colaborador</th><th>Inicio</th><th>Fin</th><th>Días háb.</th><th>Fin real</th><th>Estado</th><th><span hidden>Acciones</span></th></tr></thead>
-          <tbody>${tasks.map(t => { const ed = canEditTask(t), per = personById(t.assignee_id); return `<tr>
-            <td class="title">${esc(t.title)}${t.description ? `<small title="${esc(t.description)}">${esc(t.description)}</small>` : `<small style="color:var(--st-stop)">Falta la descripción</small>`}${t.notes ? `<small title="${esc(t.notes)}">Nota: ${esc(t.notes)}</small>` : ""}</td>
+          ${groupTbodies("proj|" + p.id, tasks, t => { const ed = canEditTask(t), per = personById(t.assignee_id); return `<tr>
+            <td class="title"><button type="button" class="tlink" data-edit-task="${esc(t.id)}" title="Editar tarea">${esc(t.title)}</button>${t.description ? `<small title="${esc(t.description)}">${esc(t.description)}</small>` : `<small style="color:var(--st-stop)">Falta la descripción</small>`}${t.notes ? `<small title="${esc(t.notes)}">Nota: ${esc(t.notes)}</small>` : ""}</td>
             <td><span class="who"><span class="avatar">${esc(initials(nameOf(t)))}</span><span>${esc(nameOf(t))}${per?.cargo ? `<small style="display:block;color:var(--muted)">${esc(per.cargo)}</small>` : ""}</span></span></td>
             <td class="mono">${fmt(t.start_date)}</td>
             <td class="mono">${fmt(t.end_date)}${isLate(t) ? ` <span class="chip late">Vencida</span>` : ""}</td>
@@ -296,7 +313,7 @@
             <td class="mono">${t.completed_at ? fmt(t.completed_at) + (window.Report && window.Report.cumple(t) === "No" ? ` <span class="chip late">Tarde</span>` : "") : "—"}</td>
             <td><select class="status s-${esc(t.status)}" data-status="${esc(t.id)}" aria-label="Estado de ${esc(t.title)}" ${ed ? "" : "disabled"}>${STATUS.map(s => `<option value="${s.id}"${s.id === t.status ? " selected" : ""}>${s.label}</option>`).join("")}</select></td>
             <td><div class="rowact">${ed ? `<button class="btn ghost sm" type="button" data-edit-task="${esc(t.id)}" aria-label="Editar tarea">${svg("i-edit")}</button>` : ""}${admin ? `<button class="btn ghost sm danger" type="button" data-del-task="${esc(t.id)}" aria-label="Eliminar tarea">${svg("i-trash")}</button>` : ""}</div></td>
-          </tr>`; }).join("") || `<tr><td colspan="8" class="pcount">Ninguna tarea coincide con los filtros.</td></tr>`}</tbody>
+          </tr>`; })}
         </table></div>
       </section>
 
@@ -401,9 +418,8 @@
           <div class="stack" role="img" aria-label="${STATUS.map(s => `${s.label}: ${ts.filter(t => t.status === s.id).length}`).join(", ")}">${ts.length ? STATUS.map(s => { const c = ts.filter(t => t.status === s.id).length; return c ? `<i style="width:${c / ts.length * 100}%;background:${s.color}" title="${s.label}: ${c}"></i>` : ""; }).join("") : ""}</div>
           <div class="pcount">${ts.length} tarea${ts.length === 1 ? "" : "s"} en ${projs} proyecto${projs === 1 ? "" : "s"} · ${open.length} abierta${open.length === 1 ? "" : "s"}${late ? ` · <span class="chip late">${late} vencida${late === 1 ? "" : "s"}</span>` : ""}</div>
         </div>
-        <ul class="mtasks">${ts.length ? ts.map(t => { const p = state.projects.find(p => p.id === t.project_id); const st = ST[t.status] || ST.pendiente;
-          return `<li><i class="sw" style="background:${st.color}"></i><span class="tt" title="${esc(t.title)}">${esc(t.title)}</span><span class="chip" style="color:${st.color}">${st.label}</span>
-            <span class="tm">${esc(p?.name || "—")} · <span class="mono">${fmt(t.start_date)} → ${fmt(t.end_date)}</span>${isLate(t) ? ` · <span class="chip late">Vencida</span>` : ""}</span></li>`; }).join("") : `<li><span class="none" style="grid-column:1/-1">Sin tareas asignadas.</span></li>`}</ul>
+        ${ts.length ? `<div class="mgroups">${groupDetails("team|" + m.id, ts, t => { const p = state.projects.find(p => p.id === t.project_id);
+          return `<li><span class="tt" title="${esc(t.title)}">${esc(t.title)}</span><span class="tm">${esc(p?.name || "—")} · <span class="mono">${fmt(t.start_date)} → ${fmt(t.end_date)}</span>${isLate(t) ? ` · <span class="chip late">Vencida</span>` : ""}</span></li>`; })}</div>` : `<div class="member-c">Sin tareas asignadas.</div>`}
       </article>`;
     }).join("");
     const pending = state.people.filter(m => !m.active).length;
@@ -675,6 +691,7 @@
           const { error } = await sb.from("projects").delete().eq("id", p.id); if (error) throw error; toast("Proyecto eliminado"); }); }
       return;
     }
+    const gt = e.target.closest("[data-gtoggle]"); if (gt) { const k = gt.dataset.gtoggle; closedGroups.has(k) ? closedGroups.delete(k) : closedGroups.add(k); render(); return; }
     const s = e.target.closest("[data-scale]"); if (s) { state.scale = s.dataset.scale; render(); return; }
     const et = e.target.closest("[data-edit-task]"); if (et) { const t = state.tasks.find(t => t.id === et.dataset.editTask); if (t && canEditTask(t)) openTask(t); else if (t) toast("Solo puedes modificar las tareas asignadas a ti."); return; }
     const dt = e.target.closest("[data-del-task]"); if (dt && isAdmin()) { const t = state.tasks.find(t => t.id === dt.dataset.delTask);
